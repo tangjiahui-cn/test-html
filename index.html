@@ -1,0 +1,901 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="format-detection" content="telephone=no">
+  <meta name="theme-color" content="#000000">
+  <title>H5 相机</title>
+  <style>
+    :root {
+      color-scheme: dark;
+      --safe-top: env(safe-area-inset-top, 0px);
+      --safe-bottom: env(safe-area-inset-bottom, 0px);
+    }
+
+    * {
+      box-sizing: border-box;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html,
+    body {
+      width: 100%;
+      height: 100%;
+      margin: 0;
+      padding: 0;
+      background: #000;
+      overflow: hidden;
+    }
+
+    body {
+      color: #fff;
+      font-family: -apple-system, BlinkMacSystemFont, "PingFang SC", "Helvetica Neue", "Microsoft YaHei", sans-serif;
+      overscroll-behavior: none;
+      -webkit-user-select: none;
+      user-select: none;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    button {
+      font-family: inherit;
+    }
+
+    button:focus-visible,
+    a:focus-visible {
+      outline: 2px solid #7dd3fc;
+      outline-offset: 3px;
+    }
+
+    .hidden {
+      display: none !important;
+    }
+
+    #app {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      overflow: hidden;
+      background: #000;
+    }
+
+    #video {
+      position: absolute;
+      top: 0;
+      left: 0;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      background: #000;
+      transform: translateZ(0);
+    }
+
+    /* 前置摄像头预览做镜像，拍出来的照片同样镜像，保持所见即所得 */
+    #video.mirror {
+      transform: scaleX(-1);
+    }
+
+    #video::-webkit-media-controls {
+      display: none !important;
+    }
+
+    .topbar {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 12px 16px;
+      padding-top: calc(var(--safe-top) + 12px);
+      background: linear-gradient(180deg, rgba(0, 0, 0, 0.58), rgba(0, 0, 0, 0));
+    }
+
+    .brand {
+      font-size: 15px;
+      font-weight: 600;
+      letter-spacing: 0.06em;
+      color: rgba(255, 255, 255, 0.92);
+      text-shadow: 0 1px 4px rgba(0, 0, 0, 0.55);
+    }
+
+    .icon-btn {
+      width: 44px;
+      height: 44px;
+      display: grid;
+      place-items: center;
+      padding: 0;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.24);
+      background: rgba(0, 0, 0, 0.35);
+      color: #fff;
+      cursor: pointer;
+      -webkit-backdrop-filter: blur(10px);
+      backdrop-filter: blur(10px);
+      transition: transform 0.15s ease, opacity 0.15s ease, background 0.15s ease;
+    }
+
+    .icon-btn:active {
+      transform: scale(0.92);
+      background: rgba(255, 255, 255, 0.16);
+    }
+
+    .icon-btn:disabled {
+      opacity: 0.3;
+      cursor: default;
+    }
+
+    .bottombar {
+      position: absolute;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 10;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      padding: 28px 24px;
+      padding-bottom: calc(var(--safe-bottom) + 26px);
+      background: linear-gradient(0deg, rgba(0, 0, 0, 0.58), rgba(0, 0, 0, 0));
+      transition: opacity 0.2s ease;
+    }
+
+    #app:not(.is-streaming) .bottombar {
+      opacity: 0.25;
+      pointer-events: none;
+    }
+
+    .shutter {
+      width: 78px;
+      height: 78px;
+      display: grid;
+      place-items: center;
+      padding: 0;
+      border-radius: 50%;
+      border: 4px solid rgba(255, 255, 255, 0.95);
+      background: rgba(0, 0, 0, 0.25);
+      cursor: pointer;
+      -webkit-backdrop-filter: blur(4px);
+      backdrop-filter: blur(4px);
+      transition: transform 0.12s ease;
+    }
+
+    .shutter span {
+      display: block;
+      width: 60px;
+      height: 60px;
+      border-radius: 50%;
+      background: #fff;
+      transition: transform 0.12s ease, background 0.12s ease;
+    }
+
+    .shutter:active {
+      transform: scale(0.94);
+    }
+
+    .shutter:active span {
+      transform: scale(0.9);
+      background: #e8e8e8;
+    }
+
+    .shutter:disabled {
+      opacity: 0.3;
+      cursor: default;
+    }
+
+    #hint {
+      position: absolute;
+      left: 50%;
+      bottom: calc(var(--safe-bottom) + 132px);
+      z-index: 15;
+      max-width: 82vw;
+      padding: 8px 16px;
+      border-radius: 999px;
+      background: rgba(0, 0, 0, 0.6);
+      color: rgba(255, 255, 255, 0.86);
+      font-size: 13px;
+      line-height: 1.4;
+      white-space: nowrap;
+      transform: translateX(-50%);
+      pointer-events: none;
+      -webkit-backdrop-filter: blur(8px);
+      backdrop-filter: blur(8px);
+    }
+
+    .flash {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 40;
+      background: #fff;
+      opacity: 0;
+      pointer-events: none;
+      transition: opacity 0.32s ease-out;
+    }
+
+    .flash.on {
+      opacity: 0.88;
+      transition: none;
+    }
+
+    .permission {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 32px 28px;
+      text-align: center;
+      background: radial-gradient(circle at 50% 35%, rgba(30, 41, 59, 0.96) 0%, rgba(2, 6, 23, 0.98) 62%, #000 100%);
+    }
+
+    .perm-icon {
+      width: 76px;
+      height: 76px;
+      margin-bottom: 22px;
+      display: grid;
+      place-items: center;
+      border-radius: 50%;
+      border: 1px solid rgba(255, 255, 255, 0.1);
+      background: rgba(255, 255, 255, 0.07);
+      font-size: 34px;
+      line-height: 1;
+    }
+
+    .permission h2 {
+      margin: 0 0 12px;
+      font-size: 20px;
+      font-weight: 600;
+      letter-spacing: 0.02em;
+    }
+
+    .permission p {
+      margin: 0;
+      max-width: 320px;
+      font-size: 14px;
+      line-height: 1.75;
+      color: rgba(255, 255, 255, 0.6);
+    }
+
+    .primary-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      margin-top: 24px;
+      padding: 13px 36px;
+      border: 0;
+      border-radius: 999px;
+      background: #fff;
+      color: #111;
+      font-size: 15px;
+      font-weight: 600;
+      line-height: 1.2;
+      text-decoration: none;
+      cursor: pointer;
+      transition: transform 0.15s ease, opacity 0.15s ease;
+    }
+
+    .primary-btn:active {
+      transform: scale(0.96);
+    }
+
+    .primary-btn[hidden] {
+      display: none;
+    }
+
+    .perm-tip {
+      margin-top: 18px !important;
+      font-size: 12px !important;
+      line-height: 1.6 !important;
+      color: rgba(255, 255, 255, 0.32) !important;
+    }
+
+    .preview {
+      position: absolute;
+      top: 0;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      z-index: 30;
+      display: flex;
+      flex-direction: column;
+      background: #000;
+      padding-bottom: var(--safe-bottom);
+    }
+
+    .preview img {
+      flex: 1 1 auto;
+      min-height: 0;
+      width: 100%;
+      object-fit: contain;
+      background: #000;
+    }
+
+    .preview-actions {
+      flex: none;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 14px;
+      padding: 16px 20px 10px;
+    }
+
+    .preview-actions .primary-btn {
+      margin-top: 0;
+      padding: 13px 32px;
+    }
+
+    .ghost-btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      padding: 13px 32px;
+      border-radius: 999px;
+      border: 1px solid rgba(255, 255, 255, 0.35);
+      background: rgba(255, 255, 255, 0.08);
+      color: #fff;
+      font-size: 15px;
+      font-weight: 500;
+      line-height: 1.2;
+      text-decoration: none;
+      cursor: pointer;
+      transition: transform 0.15s ease, background 0.15s ease;
+    }
+
+    .ghost-btn:active {
+      transform: scale(0.96);
+      background: rgba(255, 255, 255, 0.16);
+    }
+
+    .preview .tip {
+      flex: none;
+      margin: 0;
+      padding: 0 20px 12px;
+      font-size: 12px;
+      line-height: 1.6;
+      text-align: center;
+      color: rgba(255, 255, 255, 0.38);
+    }
+  </style>
+</head>
+<body>
+  <div id="app">
+    <video id="video" playsinline webkit-playsinline muted autoplay aria-label="相机预览"></video>
+    <div class="flash" id="flash" aria-hidden="true"></div>
+
+    <header class="topbar">
+      <span class="brand">H5 相机</span>
+      <button id="switchBtn" class="icon-btn" type="button" aria-label="切换摄像头" title="切换摄像头" disabled>
+        <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
+          <path d="M20 11a8 8 0 0 0-14.9-3.5"></path>
+          <path d="M4 4v4h4"></path>
+          <path d="M4 13a8 8 0 0 0 14.9 3.5"></path>
+          <path d="M20 20v-4h-4"></path>
+        </svg>
+      </button>
+    </header>
+
+    <div id="hint" class="hidden" role="status" aria-live="polite"></div>
+
+    <footer class="bottombar">
+      <button id="captureBtn" class="shutter" type="button" aria-label="拍照" disabled>
+        <span></span>
+      </button>
+    </footer>
+
+    <section id="permission" class="permission hidden" role="dialog" aria-modal="true" aria-labelledby="permTitle">
+      <div class="perm-icon" id="permIcon" aria-hidden="true">📷</div>
+      <h2 id="permTitle">需要相机权限</h2>
+      <p id="permText">正在准备相机…</p>
+      <button id="startBtn" class="primary-btn" type="button">开启相机</button>
+      <p class="perm-tip" id="permExtra">需通过 HTTPS 或 localhost 访问</p>
+    </section>
+
+    <section id="preview" class="preview hidden" aria-hidden="true" aria-label="照片预览">
+      <img id="photo" alt="拍摄的照片">
+      <div class="preview-actions">
+        <button id="retakeBtn" class="ghost-btn" type="button">重拍</button>
+        <a id="downloadLink" class="primary-btn" href="#" download="photo.jpg">保存照片</a>
+      </div>
+      <p class="tip">如果无法直接下载，请长按或右键图片保存到相册</p>
+    </section>
+  </div>
+
+  <script>
+    (function () {
+      'use strict';
+
+      var app = document.getElementById('app');
+      var video = document.getElementById('video');
+      var switchBtn = document.getElementById('switchBtn');
+      var captureBtn = document.getElementById('captureBtn');
+      var hint = document.getElementById('hint');
+      var flash = document.getElementById('flash');
+      var permission = document.getElementById('permission');
+      var permIcon = document.getElementById('permIcon');
+      var permTitle = document.getElementById('permTitle');
+      var permText = document.getElementById('permText');
+      var permExtra = document.getElementById('permExtra');
+      var startBtn = document.getElementById('startBtn');
+      var preview = document.getElementById('preview');
+      var photo = document.getElementById('photo');
+      var retakeBtn = document.getElementById('retakeBtn');
+      var downloadLink = document.getElementById('downloadLink');
+
+      var supportsCamera = !!(navigator.mediaDevices && navigator.mediaDevices.getUserMedia);
+
+      var stream = null;
+      var facingMode = 'environment'; // 默认打开后置摄像头
+      var starting = false;
+      var capturedUrl = null;
+      var wasStreaming = false;
+
+      /* ---------------- 界面状态 ---------------- */
+
+      function showHint(text) {
+        if (!text) {
+          hint.classList.add('hidden');
+          return;
+        }
+        hint.textContent = text;
+        hint.classList.remove('hidden');
+      }
+
+      function showPermission(options) {
+        permIcon.textContent = options.icon || '📷';
+        permTitle.textContent = options.title || '需要相机权限';
+        permText.textContent = options.text || '';
+        startBtn.textContent = options.buttonText || '开启相机';
+        startBtn.hidden = options.allowRetry === false;
+        permExtra.textContent = options.extra || '需通过 HTTPS 或 localhost 访问';
+        permExtra.classList.remove('hidden');
+        permission.classList.remove('hidden');
+        showHint('');
+      }
+
+      function hidePermission() {
+        permission.classList.add('hidden');
+      }
+
+      function setStreamingUI(active) {
+        app.classList.toggle('is-streaming', active);
+        captureBtn.disabled = !active;
+        switchBtn.disabled = !active;
+      }
+
+      function isPreviewOpen() {
+        return !preview.classList.contains('hidden');
+      }
+
+      function describeCameraError(error) {
+        var name = (error && error.name) || '';
+        var map = {
+          NotAllowedError: {
+            icon: '🔒',
+            title: '未获得相机权限',
+            text: '请在浏览器的站点设置中允许该页面使用相机，或点击下方按钮重新尝试。'
+          },
+          PermissionDeniedError: {
+            icon: '🔒',
+            title: '未获得相机权限',
+            text: '请在浏览器的站点设置中允许该页面使用相机，或点击下方按钮重新尝试。'
+          },
+          SecurityError: {
+            icon: '🔒',
+            title: '无法访问相机',
+            text: '当前页面不是安全环境，请使用 HTTPS 访问后再试。'
+          },
+          NotFoundError: {
+            icon: '📷',
+            title: '未找到摄像头',
+            text: '这台设备上没有检测到可用的摄像头。'
+          },
+          DevicesNotFoundError: {
+            icon: '📷',
+            title: '未找到摄像头',
+            text: '这台设备上没有检测到可用的摄像头。'
+          },
+          NotReadableError: {
+            icon: '⚠️',
+            title: '摄像头无法启动',
+            text: '摄像头可能正被其他应用占用，关闭占用的应用后重试。'
+          },
+          TrackStartError: {
+            icon: '⚠️',
+            title: '摄像头无法启动',
+            text: '摄像头可能正被其他应用占用，关闭占用的应用后重试。'
+          },
+          OverconstrainedError: {
+            icon: '⚙️',
+            title: '摄像头不支持该模式',
+            text: '请点击“重新尝试”，或切换摄像头后再试。'
+          },
+          AbortError: {
+            icon: '⚠️',
+            title: '摄像头启动被中断',
+            text: '请点击“重新尝试”。'
+          }
+        };
+        return map[name] || {
+          icon: '📷',
+          title: '无法打开相机',
+          text: '请检查浏览器权限与摄像头设备后重试。'
+        };
+      }
+
+      /* ---------------- 摄像头控制 ---------------- */
+
+      function stopStream() {
+        if (stream) {
+          try {
+            stream.getTracks().forEach(function (track) {
+              track.stop();
+            });
+          } catch (e) {
+            /* ignore */
+          }
+          stream = null;
+        }
+        if (video.srcObject) {
+          video.srcObject = null;
+        }
+      }
+
+      function inferFacing(track, fallback) {
+        try {
+          var settings = track.getSettings ? track.getSettings() : {};
+          if (settings.facingMode === 'user' || settings.facingMode === 'environment') {
+            return settings.facingMode;
+          }
+        } catch (e) {
+          /* ignore */
+        }
+        var label = (track.label || '').toLowerCase();
+        if (/front|user|facetime|selfie|前置|自拍/.test(label)) return 'user';
+        if (/back|rear|environment|后置|背面/.test(label)) return 'environment';
+        return fallback;
+      }
+
+      function requestStream(facing) {
+        var constraints = {
+          audio: false,
+          video: {
+            facingMode: { ideal: facing },
+            width: { ideal: 1920 },
+            height: { ideal: 1080 }
+          }
+        };
+        return navigator.mediaDevices.getUserMedia(constraints).catch(function (error) {
+          var name = (error && error.name) || '';
+          if (name === 'OverconstrainedError' || name === 'ConstraintNotSatisfiedError') {
+            return navigator.mediaDevices.getUserMedia({ audio: false, video: true });
+          }
+          throw error;
+        });
+      }
+
+      async function startCamera(options) {
+        options = options || {};
+        if (starting) return;
+
+        if (window.isSecureContext === false) {
+          showPermission({
+            icon: '🔒',
+            title: '需要 HTTPS 才能使用相机',
+            text: '浏览器只允许 HTTPS 页面（或 localhost）访问摄像头，请换用 HTTPS 地址打开。',
+            allowRetry: false
+          });
+          return;
+        }
+
+        if (!supportsCamera) {
+          showPermission({
+            icon: '🚫',
+            title: '浏览器不支持相机',
+            text: '请使用最新版 Chrome、Edge、Safari 或微信内置浏览器打开本页面。',
+            allowRetry: false
+          });
+          return;
+        }
+
+        starting = true;
+        setStreamingUI(false);
+        hidePermission();
+        showHint(options.hintText || '正在打开相机…');
+
+        var hadStream = !!stream;
+        stopStream();
+
+        try {
+          var newStream;
+
+          if (options.deviceId) {
+            // 部分 Android 机型停止旧摄像头后需要一点时间才能打开另一个
+            if (hadStream) {
+              await new Promise(function (resolve) {
+                setTimeout(resolve, 120);
+              });
+            }
+            try {
+              newStream = await navigator.mediaDevices.getUserMedia({
+                audio: false,
+                video: { deviceId: { exact: options.deviceId } }
+              });
+            } catch (deviceError) {
+              var deviceErrorName = (deviceError && deviceError.name) || '';
+              if (deviceErrorName === 'OverconstrainedError' || deviceErrorName === 'NotFoundError') {
+                newStream = await navigator.mediaDevices.getUserMedia({ audio: false, video: true });
+              } else {
+                throw deviceError;
+              }
+            }
+          } else {
+            newStream = await requestStream(facingMode);
+          }
+
+          stream = newStream;
+          wasStreaming = false;
+
+          var track = newStream.getVideoTracks()[0];
+          if (track) {
+            facingMode = inferFacing(track, facingMode);
+          }
+          video.classList.toggle('mirror', facingMode === 'user');
+          video.srcObject = newStream;
+
+          try {
+            await video.play();
+            setStreamingUI(true);
+            showHint('');
+          } catch (playError) {
+            // 个别浏览器会拦截自动播放，此时保留摄像头，让用户点一下继续
+            setStreamingUI(false);
+            showPermission({
+              icon: '▶️',
+              title: '点击继续预览',
+              text: '浏览器暂停了摄像头画面，点击下方按钮继续。',
+              buttonText: '继续预览',
+              allowRetry: true
+            });
+          }
+        } catch (error) {
+          stopStream();
+          setStreamingUI(false);
+          showHint('');
+          var desc = describeCameraError(error);
+          showPermission({
+            icon: desc.icon,
+            title: desc.title,
+            text: desc.text,
+            buttonText: '重新尝试',
+            allowRetry: true
+          });
+          if (window.console && console.warn) {
+            console.warn('[H5 相机] 打开摄像头失败：', error);
+          }
+        } finally {
+          starting = false;
+        }
+      }
+
+      async function switchCamera() {
+        if (starting || !stream) return;
+
+        var nextDeviceId = null;
+        try {
+          var inputs = (await navigator.mediaDevices.enumerateDevices()).filter(function (device) {
+            return device.kind === 'videoinput';
+          });
+          var currentTrack = stream.getVideoTracks()[0];
+          var currentId = currentTrack && currentTrack.getSettings
+            ? currentTrack.getSettings().deviceId
+            : '';
+          if (inputs.length > 1) {
+            var index = inputs.findIndex(function (device) {
+              return device.deviceId === currentId;
+            });
+            var next = inputs[(index + 1) % inputs.length];
+            if (next && next.deviceId) {
+              nextDeviceId = next.deviceId;
+            }
+          }
+        } catch (e) {
+          /* 无法枚举时退回 facingMode 切换 */
+        }
+
+        if (nextDeviceId) {
+          await startCamera({ deviceId: nextDeviceId, hintText: '正在切换镜头…' });
+        } else {
+          facingMode = facingMode === 'environment' ? 'user' : 'environment';
+          await startCamera({ hintText: '正在切换镜头…' });
+        }
+      }
+
+      /* ---------------- 拍照与保存 ---------------- */
+
+      function triggerFlash() {
+        flash.classList.add('on');
+        requestAnimationFrame(function () {
+          requestAnimationFrame(function () {
+            flash.classList.remove('on');
+          });
+        });
+      }
+
+      function localStamp() {
+        var d = new Date();
+        function pad(n) {
+          return String(n).padStart(2, '0');
+        }
+        return '' + d.getFullYear() + pad(d.getMonth() + 1) + pad(d.getDate()) +
+          '-' + pad(d.getHours()) + pad(d.getMinutes()) + pad(d.getSeconds());
+      }
+
+      function capturePhoto() {
+        if (!stream || starting) return;
+
+        if (!video.videoWidth || !video.videoHeight) {
+          showPermission({
+            icon: '⏳',
+            title: '画面尚未就绪',
+            text: '请稍等片刻后再拍照。',
+            buttonText: '继续预览',
+            allowRetry: true
+          });
+          setStreamingUI(false);
+          return;
+        }
+
+        // 预览用 object-fit: cover 铺满屏幕，按同样的裁剪区域生成照片，
+        // 这样拍出来的构图和屏幕上看到的一致
+        var sourceWidth = video.videoWidth;
+        var sourceHeight = video.videoHeight;
+        var viewWidth = video.clientWidth || app.clientWidth;
+        var viewHeight = video.clientHeight || app.clientHeight;
+        if (!viewWidth || !viewHeight) {
+          viewWidth = sourceWidth;
+          viewHeight = sourceHeight;
+        }
+        var coverScale = Math.max(viewWidth / sourceWidth, viewHeight / sourceHeight);
+        var cropWidth = Math.min(sourceWidth, viewWidth / coverScale);
+        var cropHeight = Math.min(sourceHeight, viewHeight / coverScale);
+        var cropX = (sourceWidth - cropWidth) / 2;
+        var cropY = (sourceHeight - cropHeight) / 2;
+
+        var canvas = document.createElement('canvas');
+        canvas.width = Math.max(1, Math.round(cropWidth));
+        canvas.height = Math.max(1, Math.round(cropHeight));
+        var ctx = canvas.getContext('2d');
+        if (!ctx) return;
+
+        // 前置摄像头预览是镜像的，照片也镜像，保持所见即所得
+        if (facingMode === 'user') {
+          ctx.translate(canvas.width, 0);
+          ctx.scale(-1, 1);
+        }
+        ctx.drawImage(
+          video,
+          cropX, cropY, cropWidth, cropHeight,
+          0, 0, canvas.width, canvas.height
+        );
+        triggerFlash();
+
+        canvas.toBlob(function (blob) {
+          if (!blob) {
+            showPermission({
+              icon: '⚠️',
+              title: '拍照失败',
+              text: '照片生成失败，请重试。',
+              buttonText: '继续预览',
+              allowRetry: true
+            });
+            setStreamingUI(false);
+            return;
+          }
+
+          if (capturedUrl) {
+            URL.revokeObjectURL(capturedUrl);
+          }
+          capturedUrl = URL.createObjectURL(blob);
+          photo.src = capturedUrl;
+          downloadLink.href = capturedUrl;
+          downloadLink.download = 'photo-' + localStamp() + '.jpg';
+
+          preview.classList.remove('hidden');
+          preview.setAttribute('aria-hidden', 'false');
+        }, 'image/jpeg', 0.92);
+      }
+
+      function closePreview() {
+        preview.classList.add('hidden');
+        preview.setAttribute('aria-hidden', 'true');
+        if (capturedUrl) {
+          URL.revokeObjectURL(capturedUrl);
+          capturedUrl = null;
+        }
+        photo.removeAttribute('src');
+      }
+
+      /* ---------------- 事件绑定 ---------------- */
+
+      switchBtn.addEventListener('click', switchCamera);
+      captureBtn.addEventListener('click', capturePhoto);
+
+      startBtn.addEventListener('click', async function () {
+        // 摄像头已存在，只是预览被暂停：点一下继续播放
+        if (stream) {
+          try {
+            await video.play();
+            hidePermission();
+            setStreamingUI(true);
+            showHint('');
+            return;
+          } catch (e) {
+            /* 继续尝试重新打开摄像头 */
+          }
+        }
+        startCamera({ hintText: '正在打开相机…' });
+      });
+
+      retakeBtn.addEventListener('click', function () {
+        closePreview();
+        if (!stream) {
+          startCamera({ hintText: '正在重新打开相机…' });
+        }
+      });
+
+      // 切到后台时释放摄像头，回到前台后自动恢复（拍照预览页除外）
+      document.addEventListener('visibilitychange', function () {
+        if (document.visibilityState === 'hidden') {
+          if (stream) {
+            wasStreaming = true;
+            stopStream();
+            setStreamingUI(false);
+          }
+        } else if (wasStreaming) {
+          wasStreaming = false;
+          if (!isPreviewOpen()) {
+            startCamera({ hintText: '正在恢复相机…' });
+          }
+        }
+      });
+
+      window.addEventListener('pagehide', function () {
+        wasStreaming = false;
+        stopStream();
+        setStreamingUI(false);
+      });
+
+      // 从浏览器往返缓存（bfcache）恢复时重新打开相机
+      window.addEventListener('pageshow', function (event) {
+        if (event.persisted && !isPreviewOpen()) {
+          startCamera({ hintText: '正在打开相机…' });
+        }
+      });
+
+      /* ---------------- 进入页面自动打开相机 ---------------- */
+
+      function init() {
+        startCamera({ hintText: '正在打开相机…' });
+      }
+
+      if (document.readyState === 'loading') {
+        document.addEventListener('DOMContentLoaded', init, { once: true });
+      } else {
+        init();
+      }
+    })();
+  </script>
+</body>
+</html>
